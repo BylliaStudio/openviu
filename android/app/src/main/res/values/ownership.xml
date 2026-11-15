@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="openviu_author" translatable="false">BylliaStudio</string>
+    <string name="openviu_copyright" translatable="false">© 2026 BylliaStudio — Openviu</string>
+    <string name="openviu_publisher" translatable="false">BylliaStudio</string>
+    <string name="openviu_license" translatable="false">Licencia Openviu de Atribución Visible 1.0</string>
+</resources>

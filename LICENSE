@@ -1,0 +1,83 @@
+LICENCIA OPENVIU DE ATRIBUCIÓN VISIBLE — VERSIÓN 1.0
+
+Copyright (c) 2026 BylliaStudio.
+Proyecto original: Openviu.
+
+1. Alcance
+
+Esta licencia se aplica al código y al contenido original de Openviu sobre los
+que BylliaStudio sea titular de derechos y que se distribuyan con ella.
+Los componentes, recursos, marcas y contenidos de terceros conservan sus propias
+licencias y derechos; no se incluyen en esta concesión.
+
+2. Permisos
+
+Se permite usar, estudiar, copiar, modificar y distribuir el material cubierto,
+en código fuente o compilado, con o sin modificaciones, de forma gratuita o
+comercial, siempre que se cumplan todas las condiciones siguientes. No se exige
+publicar el código fuente de las modificaciones.
+
+3. Conservación de avisos
+
+Las copias y distribuciones que incluyan el material cubierto o una parte
+sustancial de él deben conservar este texto íntegro, el aviso de copyright y los
+créditos de NOTICE. Los avisos de autoría de los archivos reutilizados deben
+conservarse. Pueden añadirse créditos propios sin sustituir los originales.
+
+En las distribuciones compiladas, LICENSE y NOTICE deben incluirse en el paquete
+o en la documentación que lo acompaña y ser accesibles para sus destinatarios.
+
+4. Créditos visibles
+
+Las aplicaciones que incorporen material cubierto o una parte sustancial de él
+deben mostrar, de forma legible y permanente en un apartado de créditos o de
+información accesible desde su interfaz habitual, el siguiente reconocimiento:
+
+    Basado en Openviu, creado por BylliaStudio.
+    Copyright (c) 2026 BylliaStudio.
+
+En las copias sin modificaciones de Openviu puede usarse, en su lugar:
+
+    Openviu — Creado por BylliaStudio.
+    Copyright (c) 2026 BylliaStudio.
+
+No basta con dejar el reconocimiento únicamente en comentarios, metadatos
+ocultos, una consola de desarrollo o una página externa. El acceso a los créditos
+no debe requerir pago, registro, conexión a Internet ni activar opciones de
+desarrollador. No se exige mantenerlos sobre todas las pantallas de la aplicación.
+
+5. Versiones modificadas y marca
+
+Las versiones modificadas deben indicar claramente que lo son e identificar a
+quien realiza sus cambios. No deben atribuirse la autoría del proyecto original
+ni presentarse como una publicación oficial, aprobada o patrocinada por
+BylliaStudio sin su autorización expresa.
+
+La referencia a Openviu en los créditos es obligatoria y está permitida. Esta
+licencia no concede derechos para registrar o apropiarse del nombre o del logo
+de Openviu ni para usar la identidad del autor para promocionar una versión
+derivada como oficial. No declara que exista una marca registrada.
+
+6. Derechos de terceros y excepciones legales
+
+Deben respetarse además las licencias y atribuciones de los componentes de
+terceros. Esta licencia no limita los usos permitidos por normas imperativas ni
+las excepciones legales aplicables, ni impone condiciones sobre material que no
+esté sujeto a derechos del titular.
+
+7. Incumplimiento
+
+Los permisos concedidos aquí están condicionados al cumplimiento de esta
+licencia. Su incumplimiento deja el uso afectado sin autorización por esta
+licencia, sin perjuicio de otros permisos válidos o excepciones legales. No
+supone por sí solo una declaración de responsabilidad penal ni sustituye la
+valoración jurídica de cada caso.
+
+8. Ausencia de garantía
+
+En la medida permitida por la ley, el material se proporciona tal cual, sin
+garantías expresas o implícitas. El titular no asume responsabilidad por daños
+derivados de su uso, salvo cuando la ley disponga lo contrario.
+
+Para obtener permisos diferentes, solicita autorización expresa a
+BylliaStudio a través del canal de contacto del proyecto donde obtuviste Openviu.

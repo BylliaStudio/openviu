@@ -1,0 +1,78 @@
+OPENVIU · Instalador para Android TV y Google TV
+================================================
+
+Openviu es un lanzador (pantalla de inicio) para la tele: sin anuncios, rápido,
+con tus apps, entradas HDMI, el tiempo y "Seguir viendo". Este programa lo
+instala en tu tele desde un PC con Windows, por la red de casa (wifi o cable).
+
+
+ANTES, EN LA TELE (solo la primera vez)
+---------------------------------------
+1. Ajustes > Sistema > Información: pulsa 7 veces "Compilación del SO"
+   hasta que diga que ya eres desarrollador.
+   (En algunas teles está en Ajustes > Preferencias del dispositivo > Información.)
+2. Ajustes > Sistema > Opciones de desarrollador: activa "Depuración USB".
+3. Ajustes > Red e Internet > tu red: apunta la "Dirección IP" (p. ej. 192.168.1.50).
+4. La tele y el PC tienen que estar conectados al mismo router.
+
+
+EN EL PC
+--------
+1. Descomprime el ZIP entero en una carpeta (no lo abras desde dentro del ZIP).
+2. Abre "Instalar Openviu.exe".
+   Si Windows avisa ("Windows protegió su PC"), pulsa "Más información" >
+   "Ejecutar de todas formas". Sale porque el programa no está firmado por una empresa.
+3. Escribe la IP de la tele, o pulsa "Buscar tele" para que la encuentre solo.
+4. Deja marcado "Usar como pantalla de inicio" si quieres que Openviu sustituya
+   al lanzador de Google, y pulsa "Instalar Openviu".
+5. LA PRIMERA VEZ, MIRA LA TELE: saldrá "¿Permitir depuración USB?".
+   Marca "Permitir siempre desde este ordenador" y pulsa Aceptar.
+6. Espera a que ponga "¡Listo!". Pulsa Home en el mando: ya estás en Openviu.
+
+Si Windows pregunta si permitir "adb" en la red, pulsa Permitir (es lo que
+habla con la tele).
+
+
+VOLVER AL LANZADOR ORIGINAL
+---------------------------
+Abre el programa, escribe la IP y pulsa "Volver al launcher original".
+Openviu queda instalado como una app más (puedes desinstalarlo desde Ajustes > Apps).
+Un restablecimiento de fábrica de la tele también lo deja todo como venía.
+
+
+SI ALGO FALLA
+-------------
+- "La tele no responde": revisa la IP (cambia a veces) y que la Depuración USB
+  siga activada. Tras encender la tele, a veces hay que desactivarla y activarla.
+- Sale el lanzador de la marca en vez de Openviu: esa tele usa un lanzador
+  propio que el instalador aún no conoce. Openviu queda instalado como app.
+- "Otra versión instalada desde otro PC": el programa ofrece desinstalarla
+  y continuar (se pierden los ajustes de Openviu de esa tele).
+
+
+QUÉ HACE EXACTAMENTE
+--------------------
+Usa adb (la herramienta oficial de Google, carpeta "adb") para:
+  · instalar o actualizar Openviu.apk,
+  · darle permiso para ver tus apps recientes y lo que se está reproduciendo,
+  · y, si lo eliges, desactivar (no borrar) el lanzador de Google y su
+    asistente, y poner Openviu como inicio.
+No envía nada a internet ni cambia nada más de la tele.
+
+SEGURIDAD Y ANTIVIRUS
+---------------------
+- El programa no pide permisos de administrador, no instala nada en el PC y no
+  se conecta a internet. Solo habla con la tele que tú eliges, en tu red de casa.
+- "Buscar tele" mira qué aparatos de tu red tienen abierto el puerto de
+  depuración (5555). Algunos antivirus o cortafuegos lo pueden avisar como
+  "escaneo de red": es normal, y puedes escribir la IP a mano si lo prefieres.
+- Es un programa nuevo y todavía sin firma digital de empresa, así que Windows
+  SmartScreen o algún antivirus pueden avisar la primera vez. El código fuente
+  completo está publicado para que cualquiera lo revise.
+- Comprueba que tu descarga es la original: en PowerShell,
+      Get-FileHash "Openviu-Instalador.zip"
+  y compara el resultado con SHA256SUMS.txt de la página de descargas.
+
+Openviu © 2026 BylliaStudio.
+Condiciones en LICENSE.txt. Código: https://github.com/BylliaStudio/openviu
+adb es de Google (Android SDK Platform Tools); su licencia está en adb\NOTICE.txt.

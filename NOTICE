@@ -1,0 +1,26 @@
+OPENVIU — AVISO DE AUTORÍA Y CRÉDITOS
+
+Proyecto original: Openviu
+Creado y publicado por: BylliaStudio (https://github.com/BylliaStudio/openviu)
+Copyright (c) 2026 BylliaStudio.
+
+Licencia: Licencia Openviu de Atribución Visible, versión 1.0 (véase LICENSE).
+Se permiten versiones derivadas conservando los avisos y los créditos visibles
+en las condiciones de esa licencia.
+
+Reconocimiento para versiones derivadas:
+Basado en Openviu, creado por BylliaStudio.
+Copyright (c) 2026 BylliaStudio.
+
+Las modificaciones de otras personas deben identificarse como tales. No pueden
+presentarse como versiones oficiales sin autorización del autor del proyecto.
+
+Openviu utiliza Flutter, Dart, componentes de Android y otros recursos de
+terceros con sus propias licencias. Sus avisos no se sustituyen por este aviso.
+La aplicación muestra las licencias incluidas por Flutter en «Licencias de
+terceros». Los nombres, logos y contenidos de las aplicaciones instaladas y de
+los servicios externos pertenecen a sus respectivos titulares.
+
+El símbolo original de Openviu se creó con asistencia de ImageGen; su proceso
+se documenta en docs/branding.md. Este aviso no afirma derechos exclusivos sobre
+material de terceros ni sobre elementos que la ley no proteja.
