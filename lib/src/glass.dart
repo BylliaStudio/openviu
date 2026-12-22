@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'landscape.dart';
 import 'prefs.dart';
 
 /// Superficie de "cristal líquido": desenfoca lo de detrás, tiñe de blanco muy suave
@@ -86,37 +87,12 @@ class GlassRimPainter extends CustomPainter {
     );
     double a(double v) => (v * intensity).clamp(0.0, 1.0);
 
-    // Reflejo: franja clara en la mitad superior que se desvanece.
-    canvas.save();
-    canvas.clipRRect(rr);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height * 0.55),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: a(0.16)), Colors.transparent],
-        ).createShader(rect),
-    );
-    canvas.restore();
-
-    // Borde: brillante arriba-izquierda, casi invisible en medio, rebote abajo-derecha.
     canvas.drawRRect(
       rr,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: a(0.85)),
-            Colors.white.withValues(alpha: a(0.10)),
-            Colors.white.withValues(alpha: a(0.04)),
-            Colors.white.withValues(alpha: a(0.40)),
-          ],
-          stops: const [0, 0.35, 0.7, 1],
-        ).createShader(rect),
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: a(.14)),
     );
   }
 
@@ -132,7 +108,10 @@ class GlassRimPainter extends CustomPainter {
 ui.Image _bake(CustomPainter painter, int w, int h) {
   final rec = ui.PictureRecorder();
   painter.paint(Canvas(rec), Size(w.toDouble(), h.toDouble()));
-  return rec.endRecording().toImageSync(w, h);
+  final picture = rec.endRecording();
+  final image = picture.toImageSync(w, h);
+  picture.dispose();
+  return image;
 }
 
 /// Colores de cada tema: base + manchas (x, y, radio relativos, color).
@@ -193,38 +172,50 @@ const themeBlobs = <BgTheme, (Color, List<(double, double, double, Color)>)>{
 /// imagen ya hecha con una transformación, así que cuesta lo mismo que dibujarla quieta.
 /// Al cambiar de tema se funde con el anterior.
 class AuroraBackground extends StatelessWidget {
-  const AuroraBackground({super.key, required this.theme, required this.animated});
+  const AuroraBackground({super.key, required this.theme, required this.animated, this.motion});
 
   final BgTheme theme;
   final bool animated;
+  final ValueNotifier<bool>? motion;
 
   static final _cache = <BgTheme, ui.Image>{};
-  static ui.Image imageFor(BgTheme t) =>
-      _cache[t] ??= _bake(_AuroraPainter(themeBlobs[t]!), 384, 216);
+  static ui.Image imageFor(BgTheme t) {
+    final hit = _cache.remove(t);
+    if (hit != null) return _cache[t] = hit;
+    // Una textura visible y la anterior durante el fundido.
+    if (_cache.length >= 2) _cache.remove(_cache.keys.first)!.dispose();
+    return _cache[t] = _bake(LandscapePainter(t), 960, 540);
+  }
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 700),
-        child: _Drift(
+        duration: const Duration(milliseconds: 300),
+        child: ValueListenableBuilder<bool>(
           key: ValueKey(theme),
-          animated: animated,
-          child: SizedBox.expand(
-            child: RawImage(
-              image: imageFor(theme),
-              fit: BoxFit.fill,
-              filterQuality: FilterQuality.low,
+          valueListenable: motion ?? _always,
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+          child: _Drift(
+            animated: animated,
+            child: SizedBox.expand(
+              child: RawImage(
+                image: imageFor(theme),
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low,
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  static final _always = ValueNotifier(true);
 }
 
 class _Drift extends StatefulWidget {
-  const _Drift({super.key, required this.animated, required this.child});
+  const _Drift({required this.animated, required this.child});
   final bool animated;
   final Widget child;
 
@@ -256,6 +247,7 @@ class _DriftState extends State<_Drift> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.animated) return widget.child;
     return AnimatedBuilder(
       animation: _c,
       child: widget.child,
@@ -265,90 +257,13 @@ class _DriftState extends State<_Drift> with SingleTickerProviderStateMixin {
         return Transform(
           alignment: Alignment.center,
           transform: Matrix4.identity()
-            ..translateByDouble(math.sin(t) * 40, math.cos(t * 2) * 22, 0, 1)
-            ..scaleByDouble(1.18 + math.sin(t * 3) * 0.04, 1.18 + math.sin(t * 3) * 0.04, 1, 1),
+            ..translateByDouble(math.sin(t) * 9, math.cos(t * 2) * 4, 0, 1)
+            ..scaleByDouble(1.04, 1.04, 1, 1),
           child: child,
         );
       },
     );
   }
-}
-
-class _AuroraPainter extends CustomPainter {
-  const _AuroraPainter(this.spec);
-  final (Color, List<(double, double, double, Color)>) spec;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final (base, blobs) = spec;
-    canvas.drawRect(Offset.zero & size, Paint()..color = base);
-    for (final (x, y, r, c) in blobs) {
-      final center = Offset(size.width * x, size.height * y);
-      final radius = size.shortestSide * r;
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..shader = RadialGradient(colors: [c, c.withValues(alpha: 0)])
-              .createShader(Rect.fromCircle(center: center, radius: radius)),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_AuroraPainter old) => false;
-}
-
-/// Luz de la app enfocada: un halo radial grande de su color de acento, que se funde
-/// suavemente al cambiar de app. Es una textura blanca precalculada teñida con el color
-/// (sin imágenes de la app ni blur), así que se ve limpia y es barata.
-class AccentGlow extends StatelessWidget {
-  const AccentGlow({super.key, required this.color});
-  final Color color;
-
-  static final ui.Image _halo = _bake(const _HaloPainter(), 192, 108);
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: TweenAnimationBuilder<Color?>(
-        tween: ColorTween(end: color),
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOut,
-        builder: (context, c, _) => SizedBox.expand(
-          child: RawImage(
-            image: _halo,
-            fit: BoxFit.fill,
-            filterQuality: FilterQuality.low,
-            color: c ?? color,
-            colorBlendMode: BlendMode.modulate,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HaloPainter extends CustomPainter {
-  const _HaloPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0.55, -0.85),
-          radius: 0.95,
-          colors: [Color(0x80FFFFFF), Color(0x2EFFFFFF), Color(0x00FFFFFF)],
-          stops: [0, 0.45, 1],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_HaloPainter old) => false;
 }
 
 /// Botón de cápsula: icono blanco; al enfocarlo se convierte en una pastilla blanca con
@@ -363,6 +278,7 @@ class GlassPillButton extends StatefulWidget {
     this.onFocused,
     this.autofocus = false,
     this.alwaysShowLabel = false,
+    this.iconOnly = false,
   });
 
   final IconData icon;
@@ -372,6 +288,7 @@ class GlassPillButton extends StatefulWidget {
   final VoidCallback? onFocused;
   final bool autofocus;
   final bool alwaysShowLabel;
+  final bool iconOnly;
 
   @override
   State<GlassPillButton> createState() => _GlassPillButtonState();
@@ -384,7 +301,7 @@ class _GlassPillButtonState extends State<GlassPillButton> {
   @override
   Widget build(BuildContext context) {
     final fg = _focus ? const Color(0xFF0B0F14) : Colors.white;
-    final showLabel = _focus || widget.alwaysShowLabel;
+    final showLabel = !widget.iconOnly && (_focus || widget.alwaysShowLabel);
     return FocusableActionDetector(
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
@@ -403,7 +320,7 @@ class _GlassPillButtonState extends State<GlassPillButton> {
         child: AnimatedContainer(
           duration: _anim,
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.symmetric(horizontal: _focus ? 16 : 10, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: _focus && !widget.iconOnly ? 16 : 10, vertical: 10),
           decoration: BoxDecoration(
             color: _focus ? Colors.white.withValues(alpha: 0.95) : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
@@ -411,7 +328,7 @@ class _GlassPillButtonState extends State<GlassPillButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(widget.icon, size: 20, color: fg),
+              Icon(widget.icon, size: 20, color: fg, semanticLabel: showLabel ? null : widget.label),
               AnimatedSize(
                 duration: _anim,
                 curve: Curves.easeOutCubic,

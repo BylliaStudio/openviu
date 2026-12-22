@@ -23,7 +23,7 @@ enum BgTheme {
 }
 
 enum TileSize {
-  normal('Normal', 176),
+  normal('Normal', 160),
   large('Grande', 212);
 
   const TileSize(this.label, this.width);
@@ -58,14 +58,14 @@ enum FocusRingStyle {
 class LauncherPrefs {
   const LauncherPrefs({
     this.theme = BgTheme.aurora,
-    this.animatedBg = true,
+    this.animatedBg = false,
     this.tileSize = TileSize.normal,
     this.showRecents = true,
     this.showSystem = true,
     this.showWeather = true,
     this.cityIndex = 0,
     this.inputPresets = const {},
-    this.particles = true,
+    this.particles = false,
     this.focusRing = FocusRingStyle.aurora,
     this.sounds = SoundLevel.soft,
     this.soundPack = SoundPack.glass,
@@ -184,7 +184,9 @@ class LauncherPrefs {
     T byName<T extends Enum>(List<T> values, Object? name, T fallback) =>
         values.where((v) => v.name == name).firstOrNull ?? fallback;
     List<String> list(Object? v) =>
-        v is String && v.isNotEmpty ? v.split(',') : const [];
+        v is String && v.isNotEmpty
+            ? v.split(',').where((s) => s.isNotEmpty).toSet().toList()
+            : const [];
     const d = LauncherPrefs();
     return LauncherPrefs(
       theme: byName(BgTheme.values, m['theme'], d.theme),

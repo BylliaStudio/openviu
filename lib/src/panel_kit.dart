@@ -13,7 +13,7 @@ class GlassPanel extends StatelessWidget {
   const GlassPanel({
     super.key,
     required this.child,
-    this.radius = 28,
+    this.radius = 20,
     this.padding = const EdgeInsets.fromLTRB(24, 22, 24, 20),
     this.width,
     this.opaque = false,
@@ -145,7 +145,7 @@ Future<T?> showGlassRoute<T>(
     barrierDismissible: true,
     barrierLabel: 'Cerrar',
     barrierColor: const Color(0x8C000000),
-    transitionDuration: Duration(milliseconds: side ? 300 : 200),
+    transitionDuration: Duration(milliseconds: side ? 190 : 140),
     pageBuilder: (context, _, _) => builder(context),
     transitionBuilder: (context, anim, _, child) {
       final curve = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);

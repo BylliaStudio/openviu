@@ -229,28 +229,29 @@ class GreetingScreenState extends State<GreetingScreen> with SingleTickerProvide
 
 /// Pide el nombre para el saludo con un teclado en pantalla. Devuelve el texto (vacío =
 /// sin nombre) o null si se cancela con BACK.
-Future<String?> showNameDialog(BuildContext context, String initial) {
+Future<String?> showNameDialog(BuildContext context, String initial, {bool channelSearch = false}) {
   return showGlassRoute<String>(
     context,
     builder: (context) => Center(
       child: Material(
         type: MaterialType.transparency,
-        child: _NameDialog(initial: initial),
+        child: _NameDialog(initial: initial, channelSearch: channelSearch),
       ),
     ),
   );
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.initial});
+  const _NameDialog({required this.initial, required this.channelSearch});
   final String initial;
+  final bool channelSearch;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  static const _keys = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+  String get _keys => 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ${widget.channelSearch ? '0123456789' : ''}';
   static const _columns = 9;
   static const _max = 16;
   late String _text = widget.initial;
@@ -278,7 +279,8 @@ class _NameDialogState extends State<_NameDialog> {
       return KeyEventResult.handled;
     }
     final ch = e.character;
-    if (ch != null && ch.length == 1 && RegExp(r"[a-zA-ZñÑáéíóúÁÉÍÓÚ ]").hasMatch(ch)) {
+    if (ch != null && ch.length == 1 && (RegExp(r"[a-zA-ZñÑáéíóúÁÉÍÓÚ ]").hasMatch(ch) ||
+        widget.channelSearch && RegExp('[0-9]').hasMatch(ch))) {
       _type(ch);
       return KeyEventResult.handled;
     }
@@ -298,18 +300,20 @@ class _NameDialogState extends State<_NameDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '¿Cómo te llamas?',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
+            Text(
+              widget.channelSearch ? 'Buscar en todos los países' : '¿Cómo te llamas?',
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
             ),
             const SizedBox(height: 4),
-            const Text(
+            if (!widget.channelSearch) const Text(
               'Openviu te saludará al encender la tele. Si lo dejas vacío, solo dirá «Buenos días».',
               style: TextStyle(fontSize: 13, color: Colors.white60, height: 1.35),
             ),
             const SizedBox(height: 18),
             Text(
-              _text.isEmpty ? 'Sin nombre' : _text,
+              _text.isEmpty ? (widget.channelSearch ? 'Canal o país' : 'Sin nombre') : _text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 30,
                 fontWeight: FontWeight.w700,
@@ -319,7 +323,7 @@ class _NameDialogState extends State<_NameDialog> {
             const SizedBox(height: 4),
             Container(height: 2, color: Colors.white24),
             const SizedBox(height: 6),
-            Text(
+            if (!widget.channelSearch) Text(
               'Vista previa: «${greetingText(now, _text)}»',
               style: const TextStyle(fontSize: 12.5, color: Colors.white54),
             ),
@@ -344,14 +348,14 @@ class _NameDialogState extends State<_NameDialog> {
                       KeyCap(wide: 2, icon: Icons.backspace_outlined, label: 'Borrar', onPressed: _backspace),
                       KeyCap(
                         wide: 2,
-                        icon: Icons.person_off_outlined,
-                        label: 'Sin nombre',
+                        icon: widget.channelSearch ? Icons.clear_rounded : Icons.person_off_outlined,
+                        label: widget.channelSearch ? 'Limpiar' : 'Sin nombre',
                         onPressed: () => setState(() => _text = ''),
                       ),
                       KeyCap(
                         wide: 3,
                         icon: Icons.check_rounded,
-                        label: 'Guardar',
+                        label: widget.channelSearch ? 'Buscar' : 'Guardar',
                         onPressed: () => Navigator.of(context).pop(_text.trim()),
                       ),
                     ],

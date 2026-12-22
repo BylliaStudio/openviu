@@ -18,14 +18,14 @@
 
 ## Qué es
 
-Openviu sustituye la pantalla de inicio de Google TV por una propia: tus apps ordenadas en
-filas, tus consolas por HDMI, el tiempo y lo que tienes a medias, todo con un estilo de
-cristal oscuro y sin publicidad ni recomendaciones que no has pedido.
+Openviu reúne en el inicio tus apps, entradas HDMI, canales por internet y lo que
+tienes a medias en Plex. El paisaje cambia con la hora y el tiempo. Los efectos
+decorativos se pausan tras cinco segundos sin usar el mando.
 
 **Lo que trae**
 
-- **Filas como el lanzador oficial**: Favoritas, Seguir viendo (Plex), Recientes, Entradas
-  HDMI, Para ver, TV en directo y el resto de apps.
+- **Acceso rápido** reúne TV abierta y tus apps recientes. Si ocultas las recientes,
+  encontrarás TV abierta en la fila Para ver.
 - **Entradas HDMI con tus aparatos**: PS5, Xbox o Switch con su icono; al abrirlas, la tele
   cambia de entrada y, por HDMI-CEC, puede encender la consola. Los botones de colores del
   mando saltan directos a cada una.
@@ -44,6 +44,29 @@ cristal oscuro y sin publicidad ni recomendaciones que no has pedido.
 | Menú de una app | Buscador | Saludo al encender |
 |---|---|---|
 | ![Menú](docs/capturas/menu-app.png) | ![Buscador](docs/capturas/buscador.png) | ![Saludo](docs/capturas/saludo.png) |
+
+## TV abierta
+
+![Catálogo de TV abierta](docs/capturas/tv-abierta.png)
+
+Abre **TV abierta** y elige un canal con **OK**. Mantén **OK** para guardarlo en
+Favoritos o quitarlo. Desde la primera columna, pulsa **←** para cambiar de país.
+Desde la primera fila, pulsa **↑** para buscar un canal o un país, o para actualizar
+la lista. Durante la emisión usa **← / →** para cambiar de canal, **OK** para pausar
+o continuar y **Atrás** para volver al catálogo. **Home** vuelve al inicio.
+
+Openviu descarga la lista pública de [IPTV-org](https://github.com/iptv-org/iptv)
+al abrir la sección por primera vez. Si han pasado 24 horas, busca canales nuevos
+y retira los que ya no están en la lista. Si la descarga falla, conserva la
+última copia válida. Acepta emisiones HLS por HTTPS con identificador de país y
+sin cabeceras especiales. Omite las que la lista marca con bloqueo geográfico.
+
+Mientras navegas, comprueba los enlaces de la página visible de uno en uno.
+Si el servidor responde 404 o 410, o si el canal no llega a arrancar con conexión
+a internet, descarta esa señal durante 24 horas. Un corte a mitad de emisión no lo
+retira. Prueba las alternativas del
+mismo canal antes de ocultarlo. Se conservan los favoritos. Las emisoras pueden
+cambiar sus horarios, limitar el acceso por región o incluir publicidad.
 
 ## Teles compatibles
 
@@ -107,9 +130,12 @@ Un restablecimiento de fábrica de la tele también lo deja todo como venía.
 
 ## Seguridad y privacidad
 
-- **Sin anuncios, sin cuentas, sin estadísticas de uso.** Openviu no tiene servidor propio
-  ni envía datos sobre ti a ningún sitio.
-- **Solo se conecta a:**
+- El inicio no incorpora anuncios ni requiere una cuenta de Openviu. Openviu no
+  tiene servidor propio de analítica.
+- **Servicios externos**
+  - Al entrar en TV abierta, el dispositivo se conecta a IPTV-org y a los servidores
+    de las señales visibles para comprobar y reproducir los canales. Esos servicios
+    reciben la IP de la conexión. La búsqueda y los favoritos se gestionan en la tele.
   - [Open-Meteo](https://open-meteo.com) para el tiempo, enviando únicamente las
     coordenadas de la ciudad que eliges;
   - **Plex** (plex.tv y tu propio servidor), solo si vinculas tu cuenta. El enlace se hace
@@ -118,7 +144,7 @@ Un restablecimiento de fábrica de la tele también lo deja todo como venía.
 
   | Permiso | Para qué |
   |---|---|
-  | Internet, estado de red y Wi-Fi | El tiempo, Plex y el icono de la señal |
+  | Internet, estado de red y Wi-Fi | TV abierta, el tiempo, Plex y el icono de la señal |
   | Estadísticas de uso (se concede por adb) | La fila Recientes |
   | Acceso a notificaciones (se concede por adb) | Reproduciendo ahora y sus controles |
   | Leer la guía de TV | Saber si la antena tiene canales guardados |
@@ -170,15 +196,18 @@ conservando los avisos y mostrando los créditos en un apartado visible de la ap
 condiciones completas están en [LICENSE](LICENSE) y los créditos en [NOTICE](NOTICE)
 ([cómo se conserva la atribución](docs/AUTHORSHIP.md)).
 
+La reproducción de TV abierta usa [AndroidX Media3](https://github.com/androidx/media) y
+[OkHttp](https://github.com/square/okhttp), ambos con licencia Apache 2.0. El directorio de
+canales es de [IPTV-org](https://github.com/iptv-org/iptv).
+
 ### Aviso
 
 - Openviu se ofrece **tal cual, sin garantía de ningún tipo** (cláusula 8 de
   [LICENSE](LICENSE)). Usarlo como pantalla de inicio desactiva el lanzador de fábrica; es
   reversible en cualquier momento (ver [Volver al lanzador original](#volver-al-lanzador-original)),
   pero lo haces bajo tu responsabilidad.
-- Openviu **no incluye, vende ni enlaza contenidos audiovisuales**: solo muestra y abre las
-  apps que ya tienes instaladas en tu tele. Cada usuario es responsable de las apps y
-  servicios que utiliza.
+- TV abierta usa un directorio de terceros. Openviu no aloja emisiones ni garantiza
+  su disponibilidad. Usa solo canales a los que tengas derecho a acceder.
 - Openviu no está afiliado con Google, TCL, Plex ni los fabricantes de consolas. Los
   nombres, logos y contenidos de las apps y servicios de terceros pertenecen a sus
   titulares.

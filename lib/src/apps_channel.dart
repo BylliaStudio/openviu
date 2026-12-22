@@ -10,11 +10,13 @@ class TvApp {
     required this.packageName,
     required this.label,
     required this.accent,
+    this.revision = '',
     this.icon,
     this.banner,
   });
 
   final String packageName;
+  final String revision;
   final String label;
 
   /// Color dominante del banner/icono, para teñir el fondo.
@@ -28,6 +30,7 @@ class TvApp {
 
   factory TvApp.fromMap(Map<Object?, Object?> m) => TvApp(
         packageName: m['packageName'] as String,
+        revision: m['revision'] as String? ?? '',
         label: m['label'] as String,
         accent: Color(m['accent'] as int),
         icon: m['icon'] as Uint8List?,
@@ -76,8 +79,11 @@ class AppsChannel {
   static const _channel = MethodChannel('openviu/apps');
 
   /// Apps lanzables (TV primero), ordenadas por nombre, sin el propio launcher.
-  Future<List<TvApp>> listApps() async {
-    final raw = await _channel.invokeListMethod<Map<Object?, Object?>>('listApps');
+  Future<List<TvApp>> listApps({List<TvApp>? known}) async {
+    final raw = await _channel.invokeListMethod<Map<Object?, Object?>>('listApps', {
+      if (known != null) 'known': {for (final app in known) app.packageName: app.revision},
+    });
+    if (known != null && raw == null) return known;
     return (raw ?? const []).map(TvApp.fromMap).toList();
   }
 

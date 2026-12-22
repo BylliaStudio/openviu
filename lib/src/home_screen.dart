@@ -2,7 +2,6 @@
 // Condiciones de uso en LICENSE. Créditos en NOTICE.
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +18,7 @@ import 'glass.dart';
 import 'greeting.dart';
 import 'input_shortcuts.dart';
 import 'live.dart';
+import 'live_tv.dart';
 import 'panel_kit.dart';
 import 'particles.dart';
 import 'plex.dart';
@@ -29,11 +29,11 @@ import 'sfx.dart';
 import 'system.dart';
 import 'weather.dart';
 
-const _tileGap = 18.0;
+const _tileGap = 16.0;
 const _sidePad = 48.0;
-const _radius = 16.0;
-const _defaultAccent = Color(0xFF3A5BFF);
-const _anim = Duration(milliseconds: 200);
+const _radius = 12.0;
+const _mint = Color(0xFF91E5D6);
+const _anim = Duration(milliseconds: 145);
 
 const _favoritesRow = 'Favoritas';
 
@@ -49,14 +49,8 @@ final _okKeys = {
 /// ocultar o quitar una app desde su menú). La tarjeta lo borra al atenderlo.
 final _focusRequest = ValueNotifier<String?>(null);
 
-/// Sube en cada vuelta al inicio: las filas visibles repiten su animación de entrada.
-final _enterTick = ValueNotifier<int>(0);
-
-/// Hasta este momento las filas entran en cascada; después (al hacer scroll) entran ya.
-DateTime _staggerUntil = DateTime.now().add(const Duration(milliseconds: 1200));
-
 /// Lo enfocado ahora mismo (para la cabecera y el color del fondo).
-typedef _Focused = ({String title, Color accent, String? detail});
+typedef _Focused = ({String title, String? detail, bool menu});
 
 /// Una tarjeta cualquiera de las filas: una app o una entrada HDMI.
 class _Item {
@@ -147,7 +141,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final _veil = ValueNotifier<bool>(false);
   Timer? _veilTimer;
   Timer? _liveTimer;
-  String _signature = '';
+  bool _refreshing = false;
+  int _inputGeneration = 0;
+  bool _prefsReady = false;
+  late final _motion = ValueNotifier(false);
+  Timer? _motionTimer;
   Object? _error;
   bool _panelOpen = false;
   WeatherData? _weather;
@@ -155,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _weatherCity;
   late final _plex = PlexService(_channel);
   String _memLabel = 'Memoria';
+
   /// Saludo al encender (pantalla completa unos segundos; una tecla lo cierra).
   bool _greeting = false;
   final _greetingKey = GlobalKey<GreetingScreenState>();
@@ -173,41 +172,61 @@ class _HomeScreenState extends State<HomeScreen> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _veil.value = false;
+        if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+        _startMotion();
         _refresh();
         _refreshWeather();
         _plex.refresh();
         _maybeGreet();
       },
-      // Al volver de una app: las filas entran otra vez en cascada y se va el velo.
-      onShow: () {
-        _veil.value = false;
-        _staggerUntil = DateTime.now().add(const Duration(milliseconds: 700));
-        _enterTick.value++;
-      },
+      onHide: () => _motion.value = false,
     );
     // Fondo vivo: revisar cada pocos minutos si toca cambiar de tema por la hora.
     _liveTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-      if (mounted && _prefs.value.liveBg) setState(() {});
+      if (mounted && _prefs.value.liveBg) {
+        setState(() {});
+      }
     });
     SystemBridge.instance.init();
     SystemBridge.instance.inputChanges.addListener(_onInputsChanged);
     _plex.addListener(_onPlex);
-    _plex.load().then((_) => _plex.refresh());
+    _plex
+        .load()
+        .then((_) {
+          if (mounted) _plex.refresh();
+        })
+        .catchError((_) {});
     HardwareKeyboard.instance.addHandler(_onKey);
     FocusManager.instance.addListener(_onFocusMoved);
     _prefs.addListener(_syncSounds);
     SystemBridge.instance.screenOn.addListener(_onScreenOn);
-    // Recién encendida la tele (el lanzador arranca con ella): saludar.
-    SystemBridge.instance.uptimeMs().then((ms) {
-      if (ms < 4 * 60 * 1000) _onScreenOn();
-    }, onError: (_) {});
+    SystemBridge.instance.home.addListener(_onHome);
     // Si cambia la ciudad (o se activa el tiempo) en Personalizar, pedir el tiempo nuevo.
     _prefs.addListener(_refreshWeather);
-    _prefs.load();
+    _prefs.load().then((_) async {
+      if (!mounted) return;
+      _prefsReady = true;
+      _startMotion();
+      _maybeGreet();
+      try {
+        final ms = await SystemBridge.instance.uptimeMs();
+        if (mounted && ms < 4 * 60 * 1000) _onScreenOn();
+      } catch (_) {}
+    });
     _refresh();
     _weatherTimer = Timer.periodic(
       const Duration(minutes: 30),
       (_) => _refreshWeather(force: true),
+    );
+  }
+
+  // Solo las capas decorativas se duermen. El reloj y el mando siguen activos.
+  void _startMotion() {
+    _motionTimer?.cancel();
+    _motion.value = true;
+    _motionTimer = Timer(
+      const Duration(seconds: 5),
+      () => _motion.value = false,
     );
   }
 
@@ -260,17 +279,23 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = FocusManager.instance.primaryFocus;
     if (identical(now, _lastPrimary)) return;
     _lastPrimary = now;
-    if (DateTime.now().difference(_lastArrow) < const Duration(milliseconds: 300)) {
+    if (DateTime.now().difference(_lastArrow) <
+        const Duration(milliseconds: 300)) {
       Sfx.play(UiSound.move);
     }
   }
 
   /// Los colores cambian de HDMI incluso desde reposo; las demás teclas solo lo cierran.
   bool _onKey(KeyEvent e) {
+    if (e is! KeyUpEvent && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      _startMotion();
+    }
     if (!_greeting && e is! KeyUpEvent) {
       if (_arrows.contains(e.logicalKey)) _lastArrow = DateTime.now();
       // OK suena al pulsar (no al repetir); en el panel cambia una opción.
-      if (e is KeyDownEvent && _okKeys.contains(e.logicalKey)) Sfx.play(UiSound.select);
+      if (e is KeyDownEvent && _okKeys.contains(e.logicalKey)) {
+        Sfx.play(UiSound.select);
+      }
     }
     final shortcut = hdmiShortcutForKey(e.logicalKey);
     if (shortcut != null) {
@@ -299,6 +324,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
+  /// Botón Home: volver al inicio desde TV abierta, el buscador o cualquier diálogo.
+  void _onHome() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (_panelOpen) _closePanel();
+  }
+
   /// La tele se ha encendido: saludar en cuanto el inicio esté delante (si está activado).
   void _onScreenOn() {
     if (!_prefs.value.greeting) return;
@@ -308,7 +340,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _maybeGreet() {
     final at = _greetPending;
-    if (at == null || !mounted || _greeting) return;
+    if (at == null || !mounted || !_prefsReady || _greeting) return;
+    if (!_prefs.value.greeting) {
+      _greetPending = null;
+      return;
+    }
     if (DateTime.now().difference(at) > const Duration(seconds: 20)) {
       _greetPending = null;
       return;
@@ -327,7 +363,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _shortcutBusy = true;
     try {
       // Consultar de nuevo: el botón naranja necesita el estado de conexión actual.
+      final generation = ++_inputGeneration;
       final inputs = await _channel.listInputs();
+      if (generation != _inputGeneration) return;
       inputs.sort((a, b) => a.label.compareTo(b.label));
       if (!mounted ||
           _panelOpen ||
@@ -362,7 +400,12 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final (used, total) = await SystemBridge.instance.memory();
       final pct = total > 0 ? (used * 100 / total).round() : 0;
-      if (mounted) setState(() => _memLabel = 'Memoria $pct% · Liberar');
+      if (mounted) {
+        setState(() => _memLabel = 'Memoria $pct% · Liberar');
+        if (_toolbarNodes['memory']!.hasFocus) {
+          _focused.value = (title: _memLabel, detail: null, menu: false);
+        }
+      }
     } catch (_) {}
   }
 
@@ -407,11 +450,14 @@ class _HomeScreenState extends State<HomeScreen> {
     FocusManager.instance.removeListener(_onFocusMoved);
     _prefs.removeListener(_syncSounds);
     SystemBridge.instance.screenOn.removeListener(_onScreenOn);
+    SystemBridge.instance.home.removeListener(_onHome);
     _plex.removeListener(_onPlex);
     _plex.dispose();
     _lifecycle.dispose();
     _weatherTimer?.cancel();
     _liveTimer?.cancel();
+    _motionTimer?.cancel();
+    _motion.dispose();
     _veilTimer?.cancel();
     _backdropTimer?.cancel();
     _backdrop.dispose();
@@ -426,19 +472,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     unawaited(_refreshRecent());
     unawaited(_refreshInputs());
     try {
-      final apps = await _channel.listApps();
-      final sig = apps.map((a) => '${a.packageName}|${a.label}').join(',');
-      if (!mounted || (sig == _signature && _apps != null)) return;
+      final apps = await _channel.listApps(known: _apps);
+      if (!mounted || identical(apps, _apps)) return;
       setState(() {
-        _signature = sig;
         _apps = apps;
         _error = null;
       });
     } catch (e) {
       if (mounted && _apps == null) setState(() => _error = e);
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -453,8 +501,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshInputs() async {
+    final generation = ++_inputGeneration;
     try {
       final inputs = await _channel.listInputs();
+      if (generation != _inputGeneration) return;
       // Ordenadas por número de puerto ("HDMI 1", "HDMI 2"…).
       inputs.sort((a, b) => a.label.compareTo(b.label));
       _acceptInputs(inputs);
@@ -479,28 +529,31 @@ class _HomeScreenState extends State<HomeScreen> {
       (a != null && b != null && a.length == b.length && a.join() == b.join());
 
   Future<void> _run(Future<bool> action, String label) async {
-    if (!await action && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('No se pudo abrir $label')));
-    }
+    try {
+      if (await action) return;
+    } catch (_) {}
+    _toast('No se pudo abrir $label');
   }
 
-  /// Abre algo desde una tarjeta. Un velo oscuro cubre el inicio mientras la tarjeta
-  /// crece, y así enlaza con la animación con la que Android abre la app.
   Future<void> _launch(Future<bool> Function() action, String label) async {
+    if (_veil.value || !mounted) return;
     _veil.value = true;
     _veilTimer?.cancel();
-    // Si la app no llega a abrirse (o tarda), el velo no se queda puesto.
     _veilTimer = Timer(const Duration(seconds: 3), () => _veil.value = false);
-    await Future<void>.delayed(const Duration(milliseconds: 130));
-    final ok = await action();
-    if (!ok && mounted) {
-      _veil.value = false;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('No se pudo abrir $label')));
-    }
+    try {
+      if (await action()) return;
+    } catch (_) {}
+    if (!mounted) return;
+    _veil.value = false;
+    _toast('No se pudo abrir $label');
+  }
+
+  Future<void> _openLiveChannels() async {
+    Sfx.play(UiSound.open);
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const LiveTvScreen()));
+    if (mounted) _startMotion();
   }
 
   /// Fondo de cine: [load] trae la imagen de lo enfocado (null = volver al fondo normal).
@@ -534,7 +587,9 @@ class _HomeScreenState extends State<HomeScreen> {
       await _run(_channel.openAction(SystemAction.search), 'Buscar');
     } else {
       final app = apps.where((a) => a.packageName == r.packageName).firstOrNull;
-      if (app != null) await _launch(() => _channel.launch(app.packageName), app.label);
+      if (app != null) {
+        await _launch(() => _channel.launch(app.packageName), app.label);
+      }
     }
   }
 
@@ -593,7 +648,8 @@ class _HomeScreenState extends State<HomeScreen> {
     void focusAfterRemoval() {
       final rows = _rows(_prefs.value);
       if (rows.isEmpty) return;
-      final row = rows.where((r) => r.title == rowTitle).firstOrNull ?? rows.first;
+      final row =
+          rows.where((r) => r.title == rowTitle).firstOrNull ?? rows.first;
       final target = row.items[oldIndex.clamp(0, row.items.length - 1)];
       _focusRequest.value = '${row.title}|${target.id}';
     }
@@ -669,8 +725,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.signal_cellular_connected_no_internet_0_bar_rounded,
-                          color: Colors.amberAccent, size: 26),
+                      Icon(
+                        Icons
+                            .signal_cellular_connected_no_internet_0_bar_rounded,
+                        color: Colors.amberAccent,
+                        size: 26,
+                      ),
                       SizedBox(width: 12),
                       Text(
                         'No hay canales de TV',
@@ -687,7 +747,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     'La tele no tiene ningún canal guardado. Puede que la antena no esté '
                     'conectada o que no llegue señal. Conecta el cable de la antena y busca '
                     'los canales.',
-                    style: TextStyle(fontSize: 14, color: Colors.white70, height: 1.4),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white70,
+                      height: 1.4,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   if (canSetup)
@@ -746,6 +810,14 @@ class _HomeScreenState extends State<HomeScreen> {
           : () => _launch(() => _channel.launch(a.packageName), a.label),
     );
 
+    final channels = _Item(
+      id: 'openviu:live',
+      title: 'TV abierta',
+      accent: const Color(0xFF66E2DC),
+      detail: 'Canales gratuitos de todo el mundo',
+      open: _openLiveChannels,
+      art: const LiveTvTile(),
+    );
     final favorites = [
       for (final pkg in p.favorites)
         if (byPkg[pkg] != null) byPkg[pkg]!,
@@ -754,6 +826,9 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final (i, input) in _inputs.indexed)
         if (presetFor(p, input) != DevicePreset.hidden) _inputItem(p, input, i),
     ];
+    final hasRecent = p.showRecents && recent.isNotEmpty;
+    final catalog = buildRows(apps);
+    final watch = catalog.where((r) => r.title == 'Para ver').firstOrNull;
     return [
       if (favorites.isNotEmpty)
         _RowData(_favoritesRow, favorites.map(app).toList()),
@@ -772,11 +847,16 @@ class _HomeScreenState extends State<HomeScreen> {
               open: () => _launch(() => _plex.open(it), it.caption),
             ),
         ]),
-      if (p.showRecents && recent.isNotEmpty)
-        _RowData('Recientes', recent.map(app).toList()),
+      _RowData(hasRecent ? 'Acceso rápido' : 'Para ver', [
+        channels,
+        if (hasRecent)
+          ...recent.map(app)
+        else if (watch != null)
+          ...watch.apps.map(app),
+      ]),
       if (inputs.isNotEmpty) _RowData('Entradas', inputs),
-      for (final r in buildRows(apps))
-        if (p.showSystem || r.title != 'Sistema')
+      for (final r in catalog)
+        if ((hasRecent || r != watch) && (p.showSystem || r.title != 'Sistema'))
           _RowData(r.title, r.apps.map(app).toList()),
     ];
   }
@@ -792,8 +872,10 @@ class _HomeScreenState extends State<HomeScreen> {
       title: title,
       accent: preset.from,
       detail: !input.detected
-          ? 'Nada conectado'
-          : (input.device != null && input.device != title ? input.device : null),
+          ? 'Sin señal'
+          : (input.device != null && input.device != title
+                ? input.device
+                : 'Conectado'),
       open: () => _launch(() => _channel.openInput(input.id), title),
       art: DecoratedBox(
         decoration: BoxDecoration(
@@ -801,18 +883,22 @@ class _HomeScreenState extends State<HomeScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [preset.from, preset.to],
+            colors: [
+              Color.lerp(
+                const Color(0xFF222D3D),
+                preset.from,
+                input.detected ? .44 : .07,
+              )!,
+              const Color(0xFF151D2A),
+            ],
           ),
         ),
         child: DeviceCard(
           preset: preset,
           title: title,
-          // Si el título ya es "HDMI 3", no repetirlo debajo.
-          port: !input.detected
-              ? (title == input.label
-                    ? 'Nada conectado'
-                    : '${input.label} · nada conectado')
-              : (title == input.label ? 'Entrada HDMI' : input.label),
+          port: title == input.label
+              ? (input.detected ? 'Conectado' : 'Sin señal')
+              : '${input.label} · ${input.detected ? 'Conectado' : 'Sin señal'}',
           live: input.detected,
         ),
       ),
@@ -834,7 +920,9 @@ class _HomeScreenState extends State<HomeScreen> {
       t.requestFocus();
     } else {
       // La tarjeta ya no existe (se ocultó o desinstaló): la más cercana hacia abajo.
-      FocusManager.instance.primaryFocus?.focusInDirection(TraversalDirection.down);
+      FocusManager.instance.primaryFocus?.focusInDirection(
+        TraversalDirection.down,
+      );
     }
   }
 
@@ -847,14 +935,17 @@ class _HomeScreenState extends State<HomeScreen> {
     Sfx.play(UiSound.close);
     setState(() => _panelOpen = false);
     // Esperar a que la barra vuelva a aceptar foco (ExcludeFocus) antes de pedirlo.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _toolbarNodes['customize']!.requestFocus(),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _toolbarNodes['customize']!.requestFocus();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
+    final size = MediaQuery.paddingOf(
+      context,
+    ).deflateSize(MediaQuery.sizeOf(context));
+
     return PopScope(
       canPop: false, // somos la pantalla de inicio: BACK no debe cerrarnos
       onPopInvokedWithResult: (didPop, _) {
@@ -865,238 +956,244 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Colors.transparent,
         body: ValueListenableBuilder<LauncherPrefs>(
           valueListenable: _prefs,
-          builder: (context, prefs, _) => Stack(
-            fit: StackFit.expand,
-            children: [
-              AuroraBackground(theme: _themeOf(prefs), animated: prefs.animatedBg),
-              // Fondo de cine: la imagen de la peli/serie enfocada, con fundido.
-              CinemaBackdrop(image: _backdrop),
-              // Partículas de luz del color del tema.
-              // Con el fondo vivo se vuelven lluvia o nieve si llueve o nieva.
-              if (prefs.particles)
-                ParticleField(
-                  key: ValueKey((_themeOf(prefs), _particlesOf(prefs))),
-                  colors: themeParticleColors(_themeOf(prefs)),
-                  mode: _particlesOf(prefs),
+          builder: (context, prefs, _) {
+            final count = prefs.tileSize == TileSize.large ? 4 : 5;
+            final tileWidth =
+                ((size.width - 2 * _sidePad + _tileGap) / count - _tileGap)
+                    .clamp(128.0, 252.0);
+            final heroHeight =
+                (size.height - 62 - 50 - 2 * (tileWidth * 9 / 16 + 58)).clamp(
+                  82.0,
+                  230.0,
+                );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                AuroraBackground(
+                  theme: _themeOf(prefs),
+                  animated: prefs.animatedBg,
+                  motion: _motion,
                 ),
-              // El halo solo cubre la esquina superior derecha: menos píxeles que mezclar.
-              Positioned(
-                top: 0,
-                right: 0,
-                width: size.width * 0.7,
-                height: size.height * 0.8,
-                child: ValueListenableBuilder<_Focused?>(
-                  valueListenable: _focused,
-                  builder: (_, f, _) =>
-                      AccentGlow(color: f?.accent ?? _defaultAccent),
-                ),
-              ),
-              RepaintBoundary(
-                child: ExcludeFocus(
-                  excluding: _panelOpen,
-                  child: SafeArea(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        RepaintBoundary(
-                          child: ValueListenableBuilder<NetworkStatus?>(
-                            valueListenable: SystemBridge.instance.network,
-                            builder: (context, net, _) => _TopBar(
-                              hdmiHints: availableHdmiHints(_inputs, prefs),
-                              buttons: [
-                                (
-                                  'search',
-                                  Icons.search_rounded,
-                                  'Buscar',
-                                  _openSearch,
-                                ),
-                                (
-                                  'inputs',
-                                  Icons.settings_input_hdmi_rounded,
-                                  'Entradas',
-                                  () => _run(
-                                    _channel.openAction(SystemAction.inputs),
+                if (prefs.particles)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _motion,
+                    builder: (_, enabled, child) =>
+                        TickerMode(enabled: enabled, child: child!),
+                    child: ParticleField(
+                      key: ValueKey((_themeOf(prefs), _particlesOf(prefs))),
+                      colors: themeParticleColors(_themeOf(prefs)),
+                      mode: _particlesOf(prefs),
+                      opacity: .24,
+                      count: 18,
+                    ),
+                  ),
+                if (prefs.cinemaBg) CinemaBackdrop(image: _backdrop),
+                RepaintBoundary(
+                  child: ExcludeFocus(
+                    excluding: _panelOpen,
+                    child: SafeArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          RepaintBoundary(
+                            child: ValueListenableBuilder<NetworkStatus?>(
+                              valueListenable: SystemBridge.instance.network,
+                              builder: (context, net, _) => _TopBar(
+                                hdmiHints: availableHdmiHints(_inputs, prefs),
+                                buttons: [
+                                  (
+                                    'search',
+                                    Icons.search_rounded,
+                                    'Buscar',
+                                    _openSearch,
+                                  ),
+                                  (
+                                    'inputs',
+                                    Icons.settings_input_hdmi_rounded,
                                     'Entradas',
+                                    () => _run(
+                                      _channel.openAction(SystemAction.inputs),
+                                      'Entradas',
+                                    ),
                                   ),
-                                ),
-                                (
-                                  'wifi',
-                                  net?.icon ?? Icons.wifi_rounded,
-                                  net?.label ?? 'Wi-Fi',
-                                  () => _run(
-                                    _channel.openAction(SystemAction.wifi),
-                                    'Wi-Fi',
+                                  (
+                                    'wifi',
+                                    net?.icon ?? Icons.wifi_rounded,
+                                    net?.label ?? 'Wi-Fi',
+                                    () => _run(
+                                      _channel.openAction(SystemAction.wifi),
+                                      'Wi-Fi',
+                                    ),
                                   ),
-                                ),
-                                (
-                                  'memory',
-                                  Icons.memory_rounded,
-                                  _memLabel,
-                                  _freeMemory,
-                                ),
-                                (
-                                  'control',
-                                  Icons.tune_rounded,
-                                  'Centro de control',
-                                  _openControl,
-                                ),
-                                (
-                                  'customize',
-                                  Icons.palette_rounded,
-                                  'Personalizar',
-                                  _openPanel,
-                                ),
-                                (
-                                  'settings',
-                                  Icons.settings_rounded,
-                                  'Ajustes',
-                                  () => _run(
-                                    _channel.openAction(SystemAction.settings),
+                                  (
+                                    'memory',
+                                    Icons.memory_rounded,
+                                    _memLabel,
+                                    _freeMemory,
+                                  ),
+                                  (
+                                    'control',
+                                    Icons.tune_rounded,
+                                    'Centro de control',
+                                    _openControl,
+                                  ),
+                                  (
+                                    'customize',
+                                    Icons.palette_rounded,
+                                    'Personalizar',
+                                    _openPanel,
+                                  ),
+                                  (
+                                    'settings',
+                                    Icons.settings_rounded,
                                     'Ajustes',
+                                    () => _run(
+                                      _channel.openAction(
+                                        SystemAction.settings,
+                                      ),
+                                      'Ajustes',
+                                    ),
+                                  ),
+                                ],
+                                nodes: _toolbarNodes,
+                                onFocused: (node, label) {
+                                  _lastToolbar = node;
+                                  if (node == _toolbarNodes['memory']) {
+                                    _updateMemLabel();
+                                  }
+                                  _setBackdrop(null);
+                                  _focused.value = (
+                                    title: label,
+                                    menu: false,
+                                    detail: null,
+                                  );
+                                },
+                                onDown: _focusLastTile,
+                              ),
+                            ),
+                          ),
+                          // Cabecera: a la izquierda lo enfocado, a la derecha la información.
+                          SizedBox(
+                            height: heroHeight,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: RepaintBoundary(
+                                    child: _Hero(focused: _focused),
+                                  ),
+                                ),
+                                RepaintBoundary(
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: _motion,
+                                    builder: (_, enabled, child) => TickerMode(
+                                      enabled: enabled,
+                                      child: child!,
+                                    ),
+                                    child: _InfoBlock(
+                                      weather: prefs.showWeather
+                                          ? _weather
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               ],
-                              nodes: _toolbarNodes,
-                              onFocused: (node, label) {
-                                _lastToolbar = node;
-                                if (node == _toolbarNodes['memory']) {
-                                  _updateMemLabel();
-                                }
-                                _setBackdrop(null);
-                                _focused.value = (
-                                  title: label,
-                                  accent: _defaultAccent,
-                                  detail: null,
-                                );
-                              },
-                              onDown: _focusLastTile,
                             ),
                           ),
-                        ),
-                        // Cabecera: a la izquierda lo enfocado, a la derecha la información.
-                        SizedBox(
-                          height: 132,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: RepaintBoundary(
-                                  child: _Hero(focused: _focused),
-                                ),
-                              ),
-                              RepaintBoundary(
-                                child: _InfoBlock(
-                                  weather: prefs.showWeather ? _weather : null,
-                                ),
-                              ),
-                            ],
+                          Expanded(
+                            child: _apps != null
+                                ? ValueListenableBuilder<NowPlaying?>(
+                                    valueListenable:
+                                        SystemBridge.instance.nowPlaying,
+                                    builder: (context, np, _) => _Rows(
+                                      header: np == null
+                                          ? null
+                                          : _NowPlayingCard(
+                                              np: np,
+                                              onFocused: () {
+                                                _lastTile = FocusManager
+                                                    .instance
+                                                    .primaryFocus;
+                                                final art = np.art;
+                                                _setBackdrop(
+                                                  art == null
+                                                      ? null
+                                                      : () async => art,
+                                                );
+                                                _focused.value = (
+                                                  title: np.title,
+                                                  menu: false,
+                                                  detail: np.subtitle,
+                                                );
+                                              },
+                                            ),
+                                      rows: _rows(prefs),
+                                      tileW: tileWidth,
+                                      motion: _motion,
+                                      ringStyle: prefs.focusRing,
+                                      onTileFocused: (item) {
+                                        _lastTile =
+                                            FocusManager.instance.primaryFocus;
+                                        _setBackdrop(item.backdrop);
+                                        _focused.value = (
+                                          title: item.title,
+                                          menu: item.package != null,
+                                          detail: item.detail,
+                                        );
+                                      },
+                                      onTileMenu: _openAppMenu,
+                                      onUpFromTop: () =>
+                                          _lastToolbar.requestFocus(),
+                                    ),
+                                  )
+                                : _Status(error: _error, retry: _refresh),
                           ),
-                        ),
-                        Expanded(
-                          // La ayuda del mando flota encima de las filas (transparente):
-                          // así no hay una franja que corte las tarjetas de abajo.
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: _apps != null
-                                    ? ValueListenableBuilder<NowPlaying?>(
-                                        valueListenable:
-                                            SystemBridge.instance.nowPlaying,
-                                        builder: (context, np, _) => _Rows(
-                                          header: np == null
-                                              ? null
-                                              : _NowPlayingCard(
-                                                  np: np,
-                                                  onFocused: () {
-                                                    _lastTile = FocusManager
-                                                        .instance
-                                                        .primaryFocus;
-                                                    final art = np.art;
-                                                    _setBackdrop(
-                                                      art == null
-                                                          ? null
-                                                          : () async => art,
-                                                    );
-                                                    _focused.value = (
-                                                      title: np.title,
-                                                      accent: _defaultAccent,
-                                                      detail: np.subtitle,
-                                                    );
-                                                  },
-                                                ),
-                                          rows: _rows(prefs),
-                                          tileW: prefs.tileSize.width,
-                                          ringStyle: prefs.focusRing,
-                                          onTileFocused: (item) {
-                                            _lastTile = FocusManager
-                                                .instance
-                                                .primaryFocus;
-                                            _setBackdrop(item.backdrop);
-                                            _focused.value = (
-                                              title: item.title,
-                                              accent: item.accent,
-                                              detail: item.detail,
-                                            );
-                                          },
-                                          onTileMenu: _openAppMenu,
-                                          onUpFromTop: () =>
-                                              _lastToolbar.requestFocus(),
-                                        ),
-                                      )
-                                    : _Status(error: _error),
-                              ),
-                              const Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: IgnorePointer(child: _RemoteHint()),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                          _RemoteHint(focused: _focused),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              // Velo al abrir una app (un color liso con alfa: sin capas intermedias).
-              ValueListenableBuilder<bool>(
-                valueListenable: _veil,
-                builder: (context, on, _) => IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(end: on ? 0.72 : 0.0),
-                    duration: Duration(milliseconds: on ? 200 : 320),
-                    builder: (context, v, _) => v < 0.004
-                        ? const SizedBox.shrink()
-                        : ColoredBox(color: Colors.black.withValues(alpha: v)),
+                // Velo al abrir una app (un color liso con alfa: sin capas intermedias).
+                ValueListenableBuilder<bool>(
+                  valueListenable: _veil,
+                  builder: (context, on, _) => IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: on ? 0.72 : 0.0),
+                      duration: Duration(milliseconds: on ? 200 : 320),
+                      builder: (context, v, _) => v < 0.004
+                          ? const SizedBox.shrink()
+                          : ColoredBox(
+                              color: Colors.black.withValues(alpha: v),
+                            ),
+                    ),
                   ),
                 ),
-              ),
-              if (_greeting)
-                GreetingScreen(
-                  key: _greetingKey,
-                  name: prefs.userName,
-                  theme: _themeOf(prefs),
-                  weather: prefs.showWeather ? _weather : null,
-                  continueWatching: _plex.linked && _plex.items.isNotEmpty
-                      ? _plex.items.first.caption
-                      : null,
-                  onDone: () {
-                    if (mounted) setState(() => _greeting = false);
-                  },
-                ),
-              if (_panelOpen)
-                SettingsPanel(
-                  prefs: prefs,
-                  inputs: _inputs,
-                  plex: _plex,
-                  mediaAvailable: SystemBridge.instance.mediaAvailable.value,
-                  recentsAvailable: _recent != null,
-                  onChanged: _prefs.update,
-                  onClose: _closePanel,
-                ),
-            ],
-          ),
+                if (_greeting)
+                  GreetingScreen(
+                    key: _greetingKey,
+                    name: prefs.userName,
+                    theme: _themeOf(prefs),
+                    weather: prefs.showWeather ? _weather : null,
+                    continueWatching: _plex.linked && _plex.items.isNotEmpty
+                        ? _plex.items.first.caption
+                        : null,
+                    onDone: () {
+                      if (mounted) setState(() => _greeting = false);
+                    },
+                  ),
+                if (_panelOpen)
+                  SettingsPanel(
+                    prefs: prefs,
+                    inputs: _inputs,
+                    plex: _plex,
+                    mediaAvailable: SystemBridge.instance.mediaAvailable.value,
+                    recentsAvailable: _recent != null,
+                    onChanged: _prefs.update,
+                    onClose: _closePanel,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1130,7 +1227,15 @@ class _HdmiHeaderHints extends StatelessWidget {
           spacing: 6,
           children: [
             for (final hint in hints)
-              _HintPill(dotColor: hint.shortcut.color, label: hint.label),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.circle, size: 7, color: hint.shortcut.color),
+                  const SizedBox(width: 6),
+                  Text(hint.label, style: const TextStyle(fontSize: 13)),
+                  const SizedBox(width: 10),
+                ],
+              ),
           ],
         ),
       ),
@@ -1138,89 +1243,62 @@ class _HdmiHeaderHints extends StatelessWidget {
   }
 }
 
-/// Ayudas básicas del mando sobre las filas, sin añadir paradas al foco.
+/// Pie reservado: no oculta ninguna entrada ni tarjeta.
 class _RemoteHint extends StatelessWidget {
-  const _RemoteHint();
+  const _RemoteHint({required this.focused});
+  final ValueNotifier<_Focused?> focused;
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(_sidePad, 8, _sidePad, 12),
-      child: Row(
-        children: [
-          _HintPill(icon: Icons.open_with_rounded, label: 'Explorar'),
-          SizedBox(width: 8),
-          _HintPill(keyLabel: 'OK', label: 'Abrir'),
-          SizedBox(width: 8),
-          _HintPill(keyLabel: 'OK', label: 'Mantener: opciones'),
-          Spacer(),
-          _HintPill(icon: Icons.arrow_upward_rounded, label: 'Atajos'),
-        ],
+    return Container(
+      height: 50,
+      margin: const EdgeInsets.symmetric(horizontal: _sidePad),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: Colors.white12)),
       ),
-    );
-  }
-}
-
-/// Pastilla de cristal oscuro con una orden del mando: icono (o tecla) + texto.
-class _HintPill extends StatelessWidget {
-  const _HintPill({
-    required this.label,
-    this.icon,
-    this.keyLabel,
-    this.dotColor,
-  });
-
-  final String label;
-  final IconData? icon;
-  final Color? dotColor;
-
-  /// Tecla dibujada como "tecla" (p. ej. OK) en lugar de icono.
-  final String? keyLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0x99101420),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0x2EFFFFFF)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(9, 4, 12, 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dotColor != null)
-              Icon(Icons.circle, size: 9, color: dotColor)
-            else if (keyLabel != null)
-              DecoratedBox(
+      child: DefaultTextStyle(
+        style: const TextStyle(
+          fontSize: 12,
+          color: Color(0xFFBBC3CE),
+          fontWeight: FontWeight.w500,
+        ),
+        child: ValueListenableBuilder<_Focused?>(
+          valueListenable: focused,
+          builder: (context, f, _) => Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(
-                  color: const Color(0x33FFFFFF),
                   borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: Colors.white54),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  child: Text(
-                    keyLabel!,
-                    style: const TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
+                child: const Text(
+                  'OK',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
                 ),
-              )
-            else if (icon != null)
-              Icon(icon, size: 13, color: Colors.white70),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 11, color: Colors.white70),
-            ),
-          ],
+              ),
+              const SizedBox(width: 8),
+              const Text('Seleccionar'),
+              if (f?.menu == true) ...[
+                const SizedBox(width: 22),
+                const Icon(
+                  Icons.more_horiz_rounded,
+                  size: 18,
+                  color: Colors.white70,
+                ),
+                const SizedBox(width: 6),
+                const Text('Mantén OK para ver opciones'),
+              ],
+              const Spacer(),
+              const Icon(
+                Icons.open_with_rounded,
+                size: 16,
+                color: Colors.white70,
+              ),
+              const SizedBox(width: 8),
+              const Text('Explorar'),
+            ],
+          ),
         ),
       ),
     );
@@ -1245,12 +1323,12 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(_sidePad, 22, _sidePad, 0),
+      padding: const EdgeInsets.fromLTRB(_sidePad, 22, _sidePad - 10, 0),
       child: Row(
         children: [
-          const LauncherBrand(),
+          const LauncherBrand(size: 32),
           Expanded(child: _HdmiHeaderHints(hints: hdmiHints)),
-          // Una sola cápsula de cristal con los atajos dentro (estilo segmentado).
+          // Iconos con posiciones fijas, el nombre se muestra en la cabecera.
           Focus(
             canRequestFocus: false,
             skipTraversal: true,
@@ -1263,21 +1341,27 @@ class _TopBar extends StatelessWidget {
               return KeyEventResult.ignored;
             },
             child: FocusTraversalGroup(
-              child: Glass(
-                padding: const EdgeInsets.all(4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final (id, icon, label, onPressed) in buttons)
-                      GlassPillButton(
-                        icon: icon,
-                        label: label,
-                        focusNode: nodes[id]!,
-                        onPressed: onPressed,
-                        onFocused: () => onFocused(nodes[id]!, label),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (id, icon, label, onPressed) in buttons) ...[
+                    if (id == 'control')
+                      Container(
+                        width: 1,
+                        height: 16,
+                        color: Colors.white24,
+                        margin: const EdgeInsets.symmetric(horizontal: 9),
                       ),
+                    GlassPillButton(
+                      iconOnly: true,
+                      icon: icon,
+                      label: label,
+                      focusNode: nodes[id]!,
+                      onPressed: onPressed,
+                      onFocused: () => onFocused(nodes[id]!, label),
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
@@ -1327,10 +1411,17 @@ class _InfoBlockState extends State<_InfoBlock> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final now = DateTime.now();
-      if (now.minute != _now.minute) setState(() => _now = now);
-    });
+    _scheduleMinute();
+  }
+
+  void _scheduleMinute() {
+    _timer = Timer(
+      Duration(milliseconds: 60000 - _now.second * 1000 - _now.millisecond),
+      () {
+        setState(() => _now = DateTime.now());
+        _scheduleMinute();
+      },
+    );
   }
 
   @override
@@ -1345,169 +1436,109 @@ class _InfoBlockState extends State<_InfoBlock> {
     final mm = _now.minute.toString().padLeft(2, '0');
     final w = widget.weather;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 14, _sidePad + 6, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // El tiempo, a la izquierda de la hora y separado por una línea fina.
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                child: w == null
-                    ? const SizedBox.shrink()
-                    : Row(
-                        key: ValueKey('${w.city}${w.kind}${w.temp.round()}'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          WeatherIcon(kind: w.kind, isDay: w.isDay, size: 46),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${w.temp.round()}°',
-                            style: const TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w300,
-                              color: Colors.white,
-                              height: 1,
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 34,
-                            margin: const EdgeInsets.symmetric(horizontal: 18),
-                            color: Colors.white24,
-                          ),
-                        ],
-                      ),
-              ),
-              Text(
-                '$hh:$mm',
-                style: const TextStyle(
-                  fontSize: 46,
-                  fontWeight: FontWeight.w200,
-                  color: Colors.white,
-                  height: 1,
-                  letterSpacing: -1,
-                  fontFeatures: [FontFeature.tabularFigures()],
+      padding: const EdgeInsets.only(right: _sidePad),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (w != null) ...[
+                  WeatherIcon(kind: w.kind, isDay: w.isDay, size: 32),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${w.temp.round()}°',
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 23,
+                    color: Colors.white38,
+                    margin: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                ],
+                Text(
+                  '$hh:$mm',
+                  style: const TextStyle(
+                    fontSize: 36,
+                    height: 1.1,
+                    letterSpacing: -.7,
+                    fontWeight: FontWeight.w400,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${_days[_now.weekday - 1]}, ${_now.day} de ${_months[_now.month - 1]}',
-            style: const TextStyle(
-              fontSize: 15,
-              color: Colors.white70,
-              fontWeight: FontWeight.w500,
+              ],
             ),
-          ),
-          if (w != null) ...[
-            const SizedBox(height: 3),
+            const SizedBox(height: 7),
             Text(
-              '${weatherLabels[w.kind]} en ${w.city} · ${w.max.round()}° / ${w.min.round()}°',
-              style: const TextStyle(fontSize: 13, color: Colors.white54),
+              '${_days[_now.weekday - 1]}, ${_now.day} de ${_months[_now.month - 1]}',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Colors.white,
+              ),
             ),
+            if (w != null)
+              Text(
+                '${weatherLabels[w.kind]} en ${w.city} · ${w.max.round()}° / ${w.min.round()}°',
+                style: const TextStyle(fontSize: 12, color: Color(0xFFCED3DE)),
+              ),
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-// ───────────────────────────── Cabecera ─────────────────────────────
-
-/// Nombre grande de lo enfocado. Al cambiar, el nuevo sube y aparece (zona pequeña:
-/// la animación es barata).
 class _Hero extends StatelessWidget {
   const _Hero({required this.focused});
   final ValueNotifier<_Focused?> focused;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 132,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(_sidePad, 8, 24, 0),
-        child: ValueListenableBuilder<_Focused?>(
-          valueListenable: focused,
-          builder: (context, f, _) => AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (current, previous) => Stack(
+    return Padding(
+      padding: const EdgeInsets.only(left: _sidePad, right: 42),
+      child: ValueListenableBuilder<_Focused?>(
+        valueListenable: focused,
+        builder: (context, f, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              children: [...previous, ?current],
-            ),
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween(
-                  begin: const Offset(0, 0.25),
-                  end: Offset.zero,
-                ).animate(anim),
-                child: child,
+              child: Text(
+                f?.title ?? 'Inicio',
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 44,
+                  height: 1.15,
+                  letterSpacing: -1.1,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ),
-            child: f == null
-                ? const Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'BIENVENIDO A CASA',
-                        style: TextStyle(
-                          fontSize: 12,
-                          letterSpacing: 2,
-                          color: Colors.white60,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Hoy apetece desconectar.',
-                        style: TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    key: ValueKey(f.title),
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        f.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 52,
-                          letterSpacing: -0.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          height: 1.1,
-                        ),
-                      ),
-                      if (f.detail != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            f.detail!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Colors.white60,
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-          ),
+            if (f?.detail != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                f!.detail!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  color: Color(0xFFD4DCE9),
+                  height: 1.25,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -1521,6 +1552,7 @@ class _Rows extends StatelessWidget {
     required this.header,
     required this.rows,
     required this.tileW,
+    required this.motion,
     required this.ringStyle,
     required this.onTileFocused,
     required this.onTileMenu,
@@ -1532,6 +1564,7 @@ class _Rows extends StatelessWidget {
   final List<_RowData> rows;
   final double tileW;
   final FocusRingStyle ringStyle;
+  final ValueNotifier<bool> motion;
   final ValueChanged<_Item> onTileFocused;
   final void Function(_Item item, String row) onTileMenu;
   final VoidCallback onUpFromTop;
@@ -1541,7 +1574,7 @@ class _Rows extends StatelessWidget {
     final offset = header == null ? 0 : 1;
     // Recortar en vertical: si no, las filas que suben se montan sobre la cabecera.
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 120),
+      padding: EdgeInsets.zero,
       itemCount: rows.length + offset,
       // Si aparece o desaparece una fila (Favoritas, Plex…), las demás conservan su
       // estado y el foco en vez de reconstruirse.
@@ -1559,6 +1592,7 @@ class _Rows extends StatelessWidget {
                 key: ValueKey(rows[i].title),
                 row: rows[i],
                 tileW: tileW,
+                motion: motion,
                 ringStyle: ringStyle,
                 autofocusFirst: i == 0,
                 onTileFocused: onTileFocused,
@@ -1581,68 +1615,9 @@ class _Rows extends StatelessWidget {
                   }
                   return KeyEventResult.ignored;
                 },
-          // Entrada escalonada (el estado se conserva al refrescar).
-          child: _Entrance(index: index, child: row),
+          child: row,
         );
       },
-    );
-  }
-}
-
-/// Aparece deslizándose con un pequeño retraso según su posición. Se repite cada vez
-/// que se vuelve al inicio ([_enterTick]).
-class _Entrance extends StatefulWidget {
-  const _Entrance({required this.index, required this.child});
-  final int index;
-  final Widget child;
-
-  @override
-  State<_Entrance> createState() => _EntranceState();
-}
-
-class _EntranceState extends State<_Entrance>
-    with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 520),
-  );
-  late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-
-  @override
-  void initState() {
-    super.initState();
-    _enterTick.addListener(_play);
-    _play();
-  }
-
-  void _play() {
-    _c.value = 0;
-    // En cascada solo al arrancar o al volver; las filas que aparecen al bajar, ya.
-    final stagger = DateTime.now().isBefore(_staggerUntil);
-    final wait = stagger ? 70 * math.min<int>(widget.index, 4) : 0;
-    Future.delayed(Duration(milliseconds: wait), () {
-      if (mounted) _c.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _enterTick.removeListener(_play);
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _curve,
-      child: SlideTransition(
-        position: Tween(
-          begin: const Offset(0.06, 0),
-          end: Offset.zero,
-        ).animate(_curve),
-        child: widget.child,
-      ),
     );
   }
 }
@@ -1652,6 +1627,7 @@ class _Row extends StatefulWidget {
     super.key,
     required this.row,
     required this.tileW,
+    required this.motion,
     required this.ringStyle,
     required this.autofocusFirst,
     required this.onTileFocused,
@@ -1661,6 +1637,7 @@ class _Row extends StatefulWidget {
   final _RowData row;
   final double tileW;
   final FocusRingStyle ringStyle;
+  final ValueNotifier<bool> motion;
   final bool autofocusFirst;
   final ValueChanged<_Item> onTileFocused;
   final void Function(_Item item, String row) onTileMenu;
@@ -1674,7 +1651,7 @@ class _RowState extends State<_Row> {
 
   IconData get _icon => switch (widget.row.title) {
     _favoritesRow => Icons.star_rounded,
-    'Recientes' => Icons.history_rounded,
+    'Acceso rápido' => Icons.bolt_rounded,
     'Entradas' => Icons.settings_input_hdmi_rounded,
     'Para ver' => Icons.play_circle_outline_rounded,
     'TV en directo' => Icons.live_tv_rounded,
@@ -1694,17 +1671,17 @@ class _RowState extends State<_Row> {
     widget.onTileFocused(widget.row.items[index]);
     Scrollable.ensureVisible(
       context,
-      alignment: 0,
-      duration: const Duration(milliseconds: 220),
+      duration: _anim,
       curve: Curves.easeOutCubic,
     );
     if (_scroll.hasClients) {
-      final target = math.max(0.0, (index - 1) * (widget.tileW + _tileGap));
-      _scroll.animateTo(
-        math.min(target, _scroll.position.maxScrollExtent),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+      final target = ((index - 1) * (widget.tileW + _tileGap)).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
       );
+      if ((_scroll.offset - target).abs() > 0.5) {
+        _scroll.animateTo(target, duration: _anim, curve: Curves.easeOutCubic);
+      }
     }
   }
 
@@ -1717,60 +1694,62 @@ class _RowState extends State<_Row> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(_sidePad, 14, _sidePad, 10),
-            child: Row(
-              children: [
-                Icon(_icon, size: 17, color: Colors.white60),
-                const SizedBox(width: 9),
-                Text(
-                  widget.row.title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white70,
+            padding: const EdgeInsets.fromLTRB(_sidePad, 8, _sidePad, 6),
+            child: SizedBox(
+              height: 20,
+              child: Row(
+                children: [
+                  Icon(_icon, size: 17, color: _mint),
+                  const SizedBox(width: 8),
+                  Text(
+                    widget.row.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFEEF2F8),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '${apps.length}'.padLeft(2, '0'),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.white38,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                  const SizedBox(width: 9),
+                  Text(
+                    '${apps.length}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFA0AAB9),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           SizedBox(
-            height: tileH + 22, // margen para el zoom y el brillo del foco
-            child: ListView.separated(
-              controller: _scroll,
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.symmetric(
-                horizontal: _sidePad,
-                vertical: 11,
-              ),
-              itemCount: apps.length,
-              // Al mover una favorita, su tarjeta conserva el estado (y el foco).
-              findItemIndexCallback: (key) {
-                final i = apps.indexWhere((a) => ValueKey(a.id) == key);
-                return i < 0 ? null : i;
-              },
-              separatorBuilder: (_, _) => const SizedBox(width: _tileGap),
-              itemBuilder: (context, i) => _Tile(
-                key: ValueKey(apps[i].id),
-                item: apps[i],
-                rowTitle: widget.row.title,
-                onMenu: apps[i].package == null
-                    ? null
-                    : () => widget.onTileMenu(apps[i], widget.row.title),
-                width: widget.tileW,
-                ringStyle: widget.ringStyle,
-                height: tileH,
-                autofocus: widget.autofocusFirst && i == 0,
-                onFocused: () => _onTileFocused(i),
+            height: tileH + 24,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _sidePad - 12),
+              child: ListView.separated(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(12),
+                itemCount: apps.length,
+                // Al mover una favorita, su tarjeta conserva el estado (y el foco).
+                findItemIndexCallback: (key) {
+                  final i = apps.indexWhere((a) => ValueKey(a.id) == key);
+                  return i < 0 ? null : i;
+                },
+                separatorBuilder: (_, _) => const SizedBox(width: _tileGap),
+                itemBuilder: (context, i) => _Tile(
+                  key: ValueKey(apps[i].id),
+                  item: apps[i],
+                  rowTitle: widget.row.title,
+                  onMenu: apps[i].package == null
+                      ? null
+                      : () => widget.onTileMenu(apps[i], widget.row.title),
+                  width: widget.tileW,
+                  motion: widget.motion,
+                  ringStyle: widget.ringStyle,
+                  height: tileH,
+                  autofocus: widget.autofocusFirst && i == 0,
+                  onFocused: () => _onTileFocused(i),
+                ),
               ),
             ),
           ),
@@ -1787,6 +1766,7 @@ class _Tile extends StatefulWidget {
     required this.rowTitle,
     required this.width,
     required this.height,
+    required this.motion,
     required this.ringStyle,
     required this.onFocused,
     this.onMenu,
@@ -1798,6 +1778,7 @@ class _Tile extends StatefulWidget {
   final double width;
   final double height;
   final FocusRingStyle ringStyle;
+  final ValueNotifier<bool> motion;
   final VoidCallback onFocused;
 
   /// Mantener OK (o la tecla Menú): opciones de la app. null = sin menú.
@@ -1847,10 +1828,10 @@ class _TileState extends State<_Tile> {
   }
 
   void _open() {
-    // La tarjeta crece hacia la pantalla mientras el inicio se oscurece (ver _launch).
+    if (_pressed) return;
     setState(() => _pressed = true);
     widget.item.open();
-    Future.delayed(const Duration(milliseconds: 700), () {
+    Future.delayed(const Duration(milliseconds: 210), () {
       if (mounted) setState(() => _pressed = false);
     });
   }
@@ -1898,135 +1879,85 @@ class _TileState extends State<_Tile> {
         onTap: _open,
         onLongPress: widget.onMenu,
         child: AnimatedScale(
-          scale: _pressed ? 1.2 : (_focus ? 1.12 : 1),
-          duration: _pressed ? const Duration(milliseconds: 240) : _anim,
+          scale: _pressed ? .98 : (_focus ? 1.045 : 1),
+          duration: _anim,
           curve: Curves.easeOutCubic,
-          // Rendimiento (GPU PowerVR): nada de ClipRRect por tarjeta. La imagen se pinta
-          // ya redondeada como decoración, y la sombra solo existe en la enfocada.
-          child: CustomPaint(
-            foregroundPainter: GlassRimPainter(
-              radius: _radius,
-              intensity: _focus ? 1.3 : 0.35,
-            ),
-            child: Container(
-              width: widget.width,
-              height: widget.height,
-              decoration: BoxDecoration(
-                borderRadius: r,
-                color: a.banner == null ? null : const Color(0xFF1A2029),
-                gradient: a.banner == null && a.art == null
-                    ? LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Colors.white.withValues(alpha: 0.18),
-                          Colors.white.withValues(alpha: 0.05),
-                        ],
-                      )
-                    : null,
-                image: a.banner == null
-                    ? null
-                    : DecorationImage(
-                        image: ResizeImage(MemoryImage(a.banner!), width: 424),
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.low,
-                      ),
-                boxShadow: _focus
-                    ? [
-                        BoxShadow(
-                          color: a.accent.withValues(alpha: 0.55),
-                          blurRadius: 24,
-                          spreadRadius: 1,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                // El borde animado se dibuja un poco por fuera de la tarjeta.
-                clipBehavior: Clip.none,
-                children: [
-                  if (a.art != null)
-                    a.art!
-                  else if (a.banner == null)
-                    _IconCard(title: a.title, icon: a.icon),
-                  // Destello que cruza la tarjeta al enfocarla (solo en esa tarjeta).
-                  if (a.caption != null)
-                    _Caption(text: a.caption!, progress: a.progress, radius: r),
-                  if (_focus) const _Sheen(radius: _radius),
-                  // Borde animado con los colores de esta app (estilo en Personalizar).
-                  if (_focus)
-                    FocusRing(
-                      style: widget.ringStyle,
-                      accent: a.accent,
-                      radius: _radius,
+          child: Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              borderRadius: r,
+              color: a.banner == null ? null : const Color(0xFF1A2029),
+              gradient: a.banner == null && a.art == null
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.18),
+                        Colors.white.withValues(alpha: 0.05),
+                      ],
+                    )
+                  : null,
+              image: a.banner == null
+                  ? null
+                  : DecorationImage(
+                      image: MemoryImage(a.banner!),
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.low,
                     ),
-                ],
-              ),
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: r,
+              border: Border.all(color: const Color(0x20FFFFFF)),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              // El borde animado se dibuja un poco por fuera de la tarjeta.
+              clipBehavior: Clip.none,
+              children: [
+                if (a.art != null)
+                  a.art!
+                else if (a.banner == null)
+                  _IconCard(title: a.title, icon: a.icon),
+                if (a.caption != null)
+                  _Caption(text: a.caption!, progress: a.progress, radius: r),
+                if (_focus)
+                  Positioned.fill(
+                    left: -4,
+                    top: -4,
+                    right: -4,
+                    bottom: -4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(_radius + 4),
+                        border: Border.all(color: Colors.white, width: 2.2),
+                      ),
+                    ),
+                  ),
+                if (_focus && widget.ringStyle != FocusRingStyle.off)
+                  Positioned.fill(
+                    left: -9,
+                    top: -9,
+                    right: -9,
+                    bottom: -9,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: widget.motion,
+                      builder: (_, enabled, child) =>
+                          enabled ? child! : const SizedBox.shrink(),
+                      child: FocusRing(
+                        style: widget.ringStyle,
+                        accent: a.accent,
+                        radius: _radius,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
-}
-
-/// Banda de luz diagonal que cruza la tarjeta una vez, como un reflejo en el cristal.
-class _Sheen extends StatefulWidget {
-  const _Sheen({required this.radius});
-  final double radius;
-
-  @override
-  State<_Sheen> createState() => _SheenState();
-}
-
-class _SheenState extends State<_Sheen> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 750),
-  )..forward();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: CustomPaint(painter: _SheenPainter(_c, widget.radius)),
-  );
-}
-
-class _SheenPainter extends CustomPainter {
-  _SheenPainter(this.t, this.radius) : super(repaint: t);
-  final Animation<double> t;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final v = Curves.easeInOutCubic.transform(t.value);
-    if (v <= 0 || v >= 1) return;
-    final rect = Offset.zero & size;
-    final x =
-        -0.6 + v * 2.2; // de fuera por la izquierda a fuera por la derecha
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(radius)),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment(x * 2 - 1.4, -1),
-          end: Alignment(x * 2 - 0.6, 1),
-          colors: [
-            Colors.white.withValues(alpha: 0),
-            Colors.white.withValues(alpha: 0.35),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SheenPainter old) => false;
 }
 
 /// Tarjeta para apps sin banner de TV: icono y nombre sobre el cristal.
@@ -2069,22 +2000,25 @@ class _IconCard extends StatelessWidget {
 // ───────────────────────────── Carga / error ─────────────────────────────
 
 class _Status extends StatelessWidget {
-  const _Status({required this.error});
+  const _Status({required this.error, required this.retry});
   final Object? error;
+  final VoidCallback retry;
 
   @override
   Widget build(BuildContext context) {
-    final err = error;
     return Center(
-      child: Glass(
-        radius: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
-        child: Text(
-          err == null ? 'Cargando apps…' : 'No se pudieron leer las apps\n$err',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 16, color: Colors.white),
-        ),
-      ),
+      child: error == null
+          ? const Text(
+              'Cargando apps…',
+              style: TextStyle(fontSize: 16, color: Colors.white70),
+            )
+          : GlassPillButton(
+              autofocus: true,
+              alwaysShowLabel: true,
+              icon: Icons.refresh_rounded,
+              label: 'Volver a cargar las apps',
+              onPressed: retry,
+            ),
     );
   }
 }

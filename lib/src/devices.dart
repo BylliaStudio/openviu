@@ -129,7 +129,6 @@ class DeviceIcon extends StatelessWidget {
   }
 }
 
-/// Tarjeta de una entrada: dibujo de la consola, nombre, puerto y estado real.
 class DeviceCard extends StatelessWidget {
   const DeviceCard({
     super.key,
@@ -142,87 +141,62 @@ class DeviceCard extends StatelessWidget {
   final DevicePreset preset;
   final String title;
   final String port;
-
-  /// Se detecta algo enchufado. Si no, se marca con una X roja.
   final bool live;
 
   @override
   Widget build(BuildContext context) {
-    final console = preset.console;
-    return Stack(
-      children: [
-        if (console != null)
-          Positioned(
-            right: 10,
-            top: 8,
-            child: ConsoleArtwork(kind: console, width: 74, height: 60),
-          )
-        else
-          Positioned(
-            right: -10,
-            bottom: -14,
-            child: Icon(
-              preset.icon,
-              size: 92,
-              color: Colors.white.withValues(alpha: 0.10),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (console != null)
-                const SizedBox(height: 30)
-              else
-                DeviceIcon(preset: preset),
-              const Spacer(),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              Row(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 5),
-                    child: live
-                        ? Container(
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFF4CFF8F),
-                            ),
-                          )
-                        : const Icon(
-                            Icons.close_rounded,
-                            size: 13,
-                            color: Color(0xFFFF4D4D),
-                          ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
                   ),
-                  Expanded(
-                    child: Text(
-                      port,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white70,
+                ),
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Icon(
+                      live ? Icons.circle : Icons.circle_outlined,
+                      size: 7,
+                      color: live ? const Color(0xFF81EBC3) : Colors.white54,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        port,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          height: 1.15,
+                          color: Colors.white70,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          DeviceIcon(
+            preset: preset,
+            size: preset.console == null ? 28 : 47,
+            color: live ? Colors.white : Colors.white54,
+          ),
+        ],
+      ),
     );
   }
 }

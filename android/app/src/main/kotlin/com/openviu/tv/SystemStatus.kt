@@ -29,7 +29,8 @@ class SystemStatus(private val context: Context, private val onNetwork: (Map<Str
     }
 
     fun start() {
-        cm.registerDefaultNetworkCallback(callback, main)
+        if (Build.VERSION.SDK_INT >= 26) cm.registerDefaultNetworkCallback(callback, main)
+        else cm.registerDefaultNetworkCallback(callback)
     }
 
     fun stop() {

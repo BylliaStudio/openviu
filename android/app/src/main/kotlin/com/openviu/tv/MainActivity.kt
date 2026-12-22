@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
     private val media by lazy { MediaBridge(this) { channel.invokeMethod("nowPlaying", it) } }
     private val status by lazy { SystemStatus(this) { channel.invokeMethod("network", it) } }
     private val sounds by lazy { UiSounds(this) }
+    private var livePlayer: LivePlayer? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,8 +79,32 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 when (call.method) {
+                    "liveConfig" -> background("liveConfig") {
+                        val spanish = java.util.Locale.forLanguageTag("es")
+                        mapOf(
+                            "file" to File(cacheDir, "live.m3u").absolutePath,
+                            "countries" to java.util.Locale.getISOCountries().associateWith {
+                                java.util.Locale.forLanguageTag("und-$it").getDisplayCountry(spanish)
+                            },
+                        )
+                    }
+                    "checkStream" -> background("checkStream") {
+                        LivePlayer.check(call.argument<String>("url").orEmpty())
+                    }
+                    "playStream" -> {
+                        if (isFinishing || isDestroyed || livePlayer != null || !visible) {
+                            result.success("cancel")
+                        } else {
+                            val player = LivePlayer(this, call.argument<String>("title").orEmpty()) {
+                                livePlayer = null
+                                result.success(it)
+                            }
+                            livePlayer = player
+                            player.play(call.argument<String>("url").orEmpty())
+                        }
+                    }
                     // Cargar iconos y pasarlos a PNG es lento: fuera del hilo principal.
-                    "listApps" -> background("listApps") { listApps() }
+                    "listApps" -> background("listApps") { listApps(call.argument("known")) }
                     "recentApps" -> background("recentApps") { recentApps() }
                     "appUsage" -> background("appUsage") { appUsage() }
                     // Menú de una app: ficha del sistema y desinstalar (Android confirma).
@@ -166,19 +191,29 @@ class MainActivity : FlutterActivity() {
     /** `am start -n com.openviu.tv/.MainActivity --ez greet true`: probar el saludo. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Home con Openviu ya delante: cerrar el canal, el catálogo o el diálogo abierto.
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            livePlayer?.dismiss()
+            if (::channel.isInitialized) channel.invokeMethod("home", null)
+        }
         if (intent.getBooleanExtra("greet", false) && ::channel.isInitialized) {
             channel.invokeMethod("screenOn", null)
         }
     }
 
+    private var visible = false
+
     override fun onStart() {
         super.onStart()
+        visible = true
         media.start()
         status.start()
         tvInputs?.registerCallback(inputCallback, main)
     }
 
     override fun onStop() {
+        visible = false
+        livePlayer?.dismiss()
         tvInputs?.unregisterCallback(inputCallback)
         media.stop()
         status.stop()
@@ -198,7 +233,7 @@ class MainActivity : FlutterActivity() {
     // ─────────────────────────────── Apps ───────────────────────────────
 
     /** Apps con actividad de TV (LEANBACK_LAUNCHER) y, de reserva, las de LAUNCHER normal. */
-    private fun listApps(): List<Map<String, Any?>> {
+    private fun listApps(known: Map<String, String>?): List<Map<String, Any?>>? {
         val pm = packageManager
         fun query(category: String): List<ResolveInfo> =
             pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0)
@@ -216,7 +251,7 @@ class MainActivity : FlutterActivity() {
         val lang = resources.configuration.locales[0].toLanguageTag()
         var fromDisk = 0
         var built = 0
-        return byPackage.values
+        val apps = byPackage.values
             .map { ri ->
                 val ai = ri.activityInfo
                 // Pasar iconos a PNG es lo caro: solo se repite si la app se actualizó.
@@ -225,10 +260,11 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) {
                     0L
                 }
-                synchronized(cache) { cache[ai.packageName] }?.takeIf { it.first == updated }?.second
+                val revision = "$lang@$updated"
+                synchronized(cache) { cache[ai.packageName] }?.takeIf { it["revision"] == revision }
                     ?: readDisk(ai.packageName, updated, lang)?.also {
                         fromDisk++
-                        synchronized(cache) { cache[ai.packageName] = updated to it }
+                        synchronized(cache) { cache[ai.packageName] = it }
                     }
                     ?: run {
                         built++
@@ -240,12 +276,13 @@ class MainActivity : FlutterActivity() {
                         } else null
                         mapOf(
                             "packageName" to ai.packageName,
+                            "revision" to revision,
                             "label" to ri.loadLabel(pm).toString(),
                             "banner" to banner?.let { png(it) },
                             "icon" to icon?.let { png(it) },
                             "accent" to ((banner ?: icon)?.let { accentOf(it) } ?: DEFAULT_ACCENT),
                         ).also {
-                            synchronized(cache) { cache[ai.packageName] = updated to it }
+                            synchronized(cache) { cache[ai.packageName] = it }
                             writeDisk(ai.packageName, updated, lang, it)
                         }
                     }
@@ -256,6 +293,10 @@ class MainActivity : FlutterActivity() {
                     "(disco $fromDisk, nuevas $built)")
                 if (built > 0) pruneDisk(byPackage.keys)
             }
+        // Al volver de otra app, no volver a enviar todos los PNG por el canal.
+        return apps.takeUnless { known?.size == it.size && it.all { app ->
+            known[app["packageName"] as String] == app["revision"]
+        } }
     }
 
     // Caché en disco de las tarjetas (nombre, color e imágenes ya en PNG): al encender la
@@ -272,12 +313,14 @@ class MainActivity : FlutterActivity() {
             DataInputStream(f.inputStream().buffered()).use { d ->
                 fun bytes(): ByteArray? {
                     val n = d.readInt()
+                    require(n in -1..1048576)
                     return if (n < 0) null else ByteArray(n).also { d.readFully(it) }
                 }
                 val label = d.readUTF()
                 val accent = d.readInt()
                 mapOf(
                     "packageName" to pkg,
+                    "revision" to "$lang@$updated",
                     "label" to label,
                     "banner" to bytes(),
                     "icon" to bytes(),
@@ -313,8 +356,7 @@ class MainActivity : FlutterActivity() {
         appCacheDir.listFiles()?.forEach { if (it.name.substringBefore('@') !in installed) it.delete() }
     }
 
-    /** packageName → (lastUpdateTime, datos ya convertidos). */
-    private val cache = HashMap<String, Pair<Long, Map<String, Any?>>>()
+    private val cache = HashMap<String, Map<String, Any?>>()
 
     private fun launch(pkg: String): Boolean {
         val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg)

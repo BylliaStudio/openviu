@@ -308,10 +308,10 @@ class KeyCapState extends State<KeyCap> {
                     children: [
                       Icon(widget.icon, size: 16, color: fg),
                       const SizedBox(width: 5),
-                      Text(
+                      Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                         widget.label,
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
-                      ),
+                      ))),
                     ],
                   ),
           ),

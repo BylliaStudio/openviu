@@ -48,7 +48,7 @@ class _SettingsPanelState extends State<SettingsPanel>
     with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 320),
+    duration: const Duration(milliseconds: 180),
   )..forward();
   late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
 
@@ -61,6 +61,7 @@ class _SettingsPanelState extends State<SettingsPanel>
     setState(() => _plexError = null);
     try {
       final pin = await widget.plex.createPin();
+      if (!mounted) return;
       setState(() => _pin = pin);
       var tries = 0;
       _poll?.cancel();
@@ -86,7 +87,7 @@ class _SettingsPanelState extends State<SettingsPanel>
         }
       });
     } catch (e) {
-      setState(() => _plexError = 'Sin conexión con plex.tv.');
+      if (mounted) setState(() => _plexError = 'Sin conexión con plex.tv.');
     }
   }
 
@@ -183,14 +184,14 @@ class _SettingsPanelState extends State<SettingsPanel>
                 margin: const EdgeInsets.all(24),
                 padding: const EdgeInsets.fromLTRB(28, 26, 28, 22),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(28),
+                  borderRadius: BorderRadius.circular(20),
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [Color(0xF0202634), Color(0xF00D1017)],
                   ),
                 ),
-                foregroundDecoration: const _RimDecoration(radius: 28),
+                foregroundDecoration: const _RimDecoration(radius: 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -242,8 +243,8 @@ class _SettingsPanelState extends State<SettingsPanel>
                           ),
                           if (p.liveBg)
                             const _Note(
-                              'El fondo cambia solo: amanecer, día, atardecer y noche; '
-                              'con lluvia o nieve, las luces caen como gotas o copos.',
+                              'El paisaje sigue la hora y el tiempo. Los efectos se pausan '
+                              'tras cinco segundos sin usar el mando.',
                             ),
                           _Choice<bool>(
                             label: 'Fondo de cine (Plex y música)',

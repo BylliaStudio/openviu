@@ -95,6 +95,8 @@ class SystemBridge {
           inputChanges.value++;
         case 'screenOn':
           screenOn.value++;
+        case 'home':
+          home.value++;
       }
       return null;
     });
@@ -112,6 +114,9 @@ class SystemBridge {
 
   /// Sube cada vez que la tele se enciende (sale del reposo).
   final screenOn = ValueNotifier<int>(0);
+
+  /// Sube al pulsar Home, también cuando Openviu ya está delante.
+  final home = ValueNotifier<int>(0);
 
   /// Milisegundos desde que arrancó la tele (para saludar solo al encenderla).
   Future<int> uptimeMs() async => (await _ch.invokeMethod<num>('uptime'))?.toInt() ?? 1 << 30;
